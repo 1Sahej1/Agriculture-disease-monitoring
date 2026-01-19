@@ -1,0 +1,119 @@
+import cv2
+import numpy as np
+import tensorflow as tf
+from tkinter import Tk, filedialog
+import os
+
+# -----------------------------
+# Load trained model
+# -----------------------------
+model = tf.keras.models.load_model("leaf_disease_cnn.h5")
+
+IMG_SIZE = 128
+DATASET_PATH = "dataset"
+
+# -----------------------------
+# Load class names dynamically
+# -----------------------------
+CLASS_NAMES = sorted([
+    folder for folder in os.listdir(DATASET_PATH)
+    if os.path.isdir(os.path.join(DATASET_PATH, folder))
+])
+
+print("Loaded classes:", CLASS_NAMES)
+
+# -----------------------------
+# Popup to choose image
+# -----------------------------
+Tk().withdraw()
+image_path = filedialog.askopenfilename(
+    title="Select Leaf Image",
+    filetypes=[("Image Files", "*.jpg *.png *.jpeg *.webp")]
+)
+
+if not image_path:
+    print("No image selected")
+    exit()
+
+# -----------------------------
+# Read image
+# -----------------------------
+image = cv2.imread(image_path)
+original = image.copy()
+
+# -----------------------------
+# Preprocess
+# -----------------------------
+image_resized = cv2.resize(image, (IMG_SIZE, IMG_SIZE))
+image_array = image_resized / 255.0
+image_array = np.expand_dims(image_array, axis=0)
+
+# -----------------------------
+# Prediction
+# -----------------------------
+prediction = model.predict(image_array)
+
+class_index = np.argmax(prediction)
+confidence = prediction[0][class_index] * 100
+label = CLASS_NAMES[class_index]
+
+# -----------------------------
+# Safe text drawing (INSIDE image)
+# -----------------------------
+text1 = f"Disease: {label}"
+text2 = f"Confidence: {confidence:.2f}%"
+
+font = cv2.FONT_HERSHEY_SIMPLEX
+scale = 0.7
+thickness = 2
+
+(h, w, _) = original.shape
+
+(tw1, th1), _ = cv2.getTextSize(text1, font, scale, thickness)
+(tw2, th2), _ = cv2.getTextSize(text2, font, scale, thickness)
+
+padding = 10
+box_width = max(tw1, tw2) + padding * 2
+box_height = th1 + th2 + padding * 3
+
+# Background box
+cv2.rectangle(
+    original,
+    (5, 5),
+    (5 + box_width, 5 + box_height),
+    (0, 0, 0),
+    -1
+)
+
+# Text
+cv2.putText(original, text1, (10, 30),
+            font, scale, (0, 255, 0), thickness)
+
+cv2.putText(original, text2, (10, 30 + th1 + 10),
+            font, scale, (0, 255, 0), thickness)
+
+# -----------------------------
+# Bounding box (leaf area)
+# -----------------------------
+gray = cv2.cvtColor(original, cv2.COLOR_BGR2GRAY)
+blur = cv2.GaussianBlur(gray, (5, 5), 0)
+_, thresh = cv2.threshold(
+    blur, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU
+)
+
+contours, _ = cv2.findContours(
+    thresh, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE
+)
+
+if contours:
+    c = max(contours, key=cv2.contourArea)
+    x, y, w, h = cv2.boundingRect(c)
+    cv2.rectangle(original, (x, y), (x + w, y + h),
+                  (0, 255, 0), 2)
+
+# -----------------------------
+# Show output
+# -----------------------------
+cv2.imshow("Leaf Disease Detection", original)
+cv2.waitKey(0)
+cv2.destroyAllWindows()
